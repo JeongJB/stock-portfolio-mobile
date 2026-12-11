@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Stock Portfolio</string>
+    <string name="title_activity_main">Stock Portfolio</string>
+    <string name="package_name">io.github.jeongjb.stockportfolio</string>
+    <string name="custom_url_scheme">io.github.jeongjb.stockportfolio</string>
+</resources>

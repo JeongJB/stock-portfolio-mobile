@@ -1,0 +1,97 @@
+name: android
+
+# main 푸시: 테스트 → 서명된 릴리스 APK 빌드 → GitHub Release 에 APK 첨부 (휴대폰에서 받아 설치)
+# PR: 테스트 + 디버그 빌드만
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx tsc -b
+      - run: npm test
+
+  apk:
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      HAS_SIGNING_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+
+      - run: npm ci
+      - run: npm run build
+      - run: npx cap sync android
+
+      - name: 서명 키 복원
+        if: env.HAS_SIGNING_KEY == 'true'
+        run: echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.jks"
+
+      - name: 릴리스 APK 빌드 (서명)
+        if: env.HAS_SIGNING_KEY == 'true'
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/release.jks
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 1.0.${{ github.run_number }}
+        run: |
+          ./gradlew --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/stock-portfolio-1.0.${{ github.run_number }}.apk"
+
+      - name: 디버그 APK 빌드 (서명 키 미설정)
+        if: env.HAS_SIGNING_KEY != 'true'
+        working-directory: android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 1.0.${{ github.run_number }}-debug
+        run: |
+          echo "::warning::ANDROID_KEYSTORE_BASE64 시크릿이 없어 디버그 APK 를 만듭니다. 디버그 키는 빌드마다 달라 업데이트 설치가 안 됩니다 (README 참고)."
+          ./gradlew --no-daemon assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/stock-portfolio-1.0.${{ github.run_number }}-debug.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: ${{ runner.temp }}/*.apk
+          retention-days: 14
+
+      - name: GitHub Release 에 APK 게시
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && env.HAS_SIGNING_KEY == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v1.0.${{ github.run_number }}"
+          gh release create "$tag" "$RUNNER_TEMP"/stock-portfolio-*.apk \
+            --repo "${{ github.repository }}" \
+            --title "$tag" \
+            --notes "커밋 ${{ github.sha }} 빌드. 휴대폰에서 APK 를 받아 설치하면 기존 데이터를 유지한 채 업데이트됩니다." \
+            --target "${{ github.sha }}"
