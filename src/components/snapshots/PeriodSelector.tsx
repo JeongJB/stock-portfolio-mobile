@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { PeriodPreset, PeriodState } from './useSnapshotPeriod'
 
 interface PeriodSelectorProps {
@@ -62,14 +62,14 @@ function CompactDateInput({ value, onChange, invalid }: CompactDateInputProps) {
   // 입력 도중 4~7자리 등 미완성 상태를 보존하기 위한 로컬 버퍼.
   const [buffer, setBuffer] = useState<string>(toCompact(value))
 
-  // 프리셋 전환 등으로 부모 값이 외부에서 바뀌면 버퍼를 동기화.
-  useEffect(() => {
-    const compactFromProp = toCompact(value)
-    if (parseCompact(buffer) === value) return // 이미 유효 동기 상태
-    if (buffer === compactFromProp) return
-    setBuffer(compactFromProp)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value])
+  // 프리셋 전환 등으로 부모 값이 외부에서 바뀌면 버퍼를 동기화한다.
+  // effect 대신 "이전 prop 을 state 로 기억하고 렌더 중 조정" 패턴을 쓴다.
+  // 버퍼가 이미 그 값을 뜻하면(미완성 입력 → '' 포함) 사용자가 치던 내용을 보존한다.
+  const [syncedValue, setSyncedValue] = useState(value)
+  if (value !== syncedValue) {
+    setSyncedValue(value)
+    if ((parseCompact(buffer) ?? '') !== value) setBuffer(toCompact(value))
+  }
 
   const incomplete = buffer.length > 0 && buffer.length < 8
   const invalidCompleted = buffer.length === 8 && parseCompact(buffer) === null

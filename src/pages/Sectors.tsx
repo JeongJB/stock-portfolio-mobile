@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { updateSector } from '../api/client'
 import { useToast } from '../app/toastContext'
@@ -11,8 +11,10 @@ export function Sectors() {
   const { showToast } = useToast()
   const { positions, isLoading } = useOwnedPositions()
 
-  const [ticker, setTicker] = useState<string>('')
-  const [sector, setSector] = useState<string>('')
+  // 사용자가 고른 종목. 고르기 전('')에는 평가액 1위 종목을 보여준다.
+  const [selectedTicker, setSelectedTicker] = useState<string>('')
+  // 사용자가 편집한 분류. 편집 전(null)에는 선택 종목의 현재 분류를 보여준다.
+  const [sectorInput, setSectorInput] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   // 평가액 내림차순. null 행은 맨 뒤. PositionsTable 과 동일 정렬 정책.
@@ -42,26 +44,21 @@ export function Sectors() {
     [positions],
   )
 
-  // 보유 종목이 있는데 ticker 가 미선택이면 첫 종목으로 자동 선택 (페이지 진입 직후 편의).
-  useEffect(() => {
-    if (!ticker && sortedPositions.length > 0) {
-      const first = sortedPositions[0]
-      setTicker(first.ticker)
-      setSector(first.sector ?? '')
-    }
-  }, [ticker, sortedPositions])
+  // 종목 미선택이면 첫 종목을 자동 선택한 것으로 본다 (페이지 진입 직후 편의).
+  // effect 로 state 를 채우지 않고 렌더 시 파생해 불필요한 재렌더를 피한다.
+  const ticker = selectedTicker || sortedPositions[0]?.ticker || ''
+  const sector = sectorInput ?? positions.find((p) => p.ticker === ticker)?.sector ?? ''
 
-  // ticker 변경 시 그 종목의 현재 sector 로 sector 입력을 갱신.
+  // ticker 변경 시 편집 중이던 분류를 버리고 그 종목의 현재 분류를 보여준다.
   const handleTickerChange = (next: string) => {
-    setTicker(next)
-    const match = positions.find((p) => p.ticker === next)
-    setSector(match?.sector ?? '')
+    setSelectedTicker(next)
+    setSectorInput(null)
     setErrorMessage(null)
   }
 
   const handleSectorChange = (raw: string) => {
     const clipped = raw.length > SECTOR_MAX_LENGTH ? raw.slice(0, SECTOR_MAX_LENGTH) : raw
-    setSector(clipped)
+    setSectorInput(clipped)
   }
 
   const mutation = useMutation({
