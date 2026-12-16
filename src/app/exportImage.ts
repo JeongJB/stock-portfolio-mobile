@@ -1,13 +1,14 @@
 import { toPng } from 'html-to-image'
-import { sharePng } from './files'
+import { savePng } from './files'
 
-// 대시보드 등 임의 DOM 요소를 PNG 로 캡처해 공유 시트(앱) / 다운로드(웹)로 내보낸다.
+// 대시보드 등 임의 DOM 요소를 PNG 로 캡처해 휴대폰 사진 폴더(앱) / 다운로드(웹)로 저장한다.
 // pixelRatio 2 로 가독성 확보, 투명 배경 방지를 위해 검은 배경 명시.
-export async function exportElementAsPng(element: HTMLElement, filename: string): Promise<void> {
+// 반환값은 화면에 보여줄 저장 위치 설명.
+export async function saveElementAsPng(element: HTMLElement, filename: string): Promise<string> {
   const dataUrl = await toPng(element, {
     pixelRatio: 2,
     backgroundColor: '#000000',
     cacheBust: true,
   })
-  await sharePng(dataUrl, filename)
+  return savePng(dataUrl, filename)
 }

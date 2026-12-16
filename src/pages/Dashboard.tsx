@@ -7,8 +7,8 @@ import { PositionsTable } from '../components/dashboard/PositionsTable'
 import { AmountMaskToggle } from '../components/dashboard/AmountMaskToggle'
 import { useAmountMask } from '../components/dashboard/useAmountMask'
 import { RebalanceModal } from '../components/dashboard/RebalanceModal'
-import { exportElementAsPng } from '../app/exportImage'
-import { formatKstDate } from '../app/format'
+import { saveElementAsPng } from '../app/exportImage'
+import { formatKstFileStamp } from '../app/format'
 import { useDst } from '../app/dstContext'
 import { Link } from 'react-router-dom'
 import { getKisKeyStatus } from '../core/runtime'
@@ -34,8 +34,11 @@ export function Dashboard() {
     if (!captureRef.current || exporting) return
     setExporting(true)
     try {
-      const filename = `portfolio-${formatKstDate()}.png`
-      await exportElementAsPng(captureRef.current, filename)
+      // 같은 날 여러 번 저장해도 덮어쓰지 않도록 KST 시각까지 넣는다.
+      // (Android 11+ 에선 앱 재설치 전 만든 같은 이름 파일을 덮어쓸 권한이 없어 저장이 실패할 수 있다)
+      const filename = `portfolio-${formatKstFileStamp()}.png`
+      const where = await saveElementAsPng(captureRef.current, filename)
+      showToast(`이미지 저장 완료: ${where}`, 'success')
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       showToast(`이미지 저장 실패: ${message}`, 'error')
