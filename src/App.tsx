@@ -2,6 +2,8 @@ import { lazy, Suspense } from 'react'
 import { NavLink, Route, Routes } from 'react-router-dom'
 import { CurrencyToggle } from './components/CurrencyToggle'
 import { DstToggle } from './components/DstToggle'
+import { PullToRefresh } from './components/PullToRefresh'
+import { useAutoSnapshot } from './app/useAutoSnapshot'
 
 const Dashboard = lazy(() =>
   import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })),
@@ -35,7 +37,9 @@ function RouteFallback() {
 }
 
 export default function App() {
+  useAutoSnapshot()
   return (
+    <PullToRefresh>
     <div className="mx-auto max-w-5xl space-y-6 p-3 sm:p-6">
       <header className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:gap-x-6">
@@ -83,5 +87,6 @@ export default function App() {
         </Suspense>
       </main>
     </div>
+    </PullToRefresh>
   )
 }

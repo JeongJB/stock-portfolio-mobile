@@ -4,6 +4,9 @@ import { formatKstDateTime, formatMoney, formatQty } from '../../app/format'
 interface Props {
   trades: TradeView[]
   onDelete: (trade: TradeView) => void
+  onEdit: (trade: TradeView) => void
+  // 거래가 0건일 때 문구 (필터 적용 중이면 다른 안내)
+  emptyMessage?: string
   // 진행 중 거래 id (삭제 모달에서 확인 후 mutation 진행 중) — 해당 행의 휴지통 disable.
   pendingDeleteId?: string | null
 }
@@ -33,11 +36,11 @@ const TYPE_META: Record<TradeType, { label: string; badgeClass: string }> = {
   },
 }
 
-export function TradeHistoryTable({ trades, onDelete, pendingDeleteId }: Props) {
+export function TradeHistoryTable({ trades, onDelete, onEdit, emptyMessage, pendingDeleteId }: Props) {
   if (trades.length === 0) {
     return (
       <section className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-sm text-slate-600 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-300">
-        거래 내역이 없습니다.
+        {emptyMessage ?? '거래 내역이 없습니다.'}
       </section>
     )
   }
@@ -54,7 +57,7 @@ export function TradeHistoryTable({ trades, onDelete, pendingDeleteId }: Props) 
             <Th>단가 (USD)</Th>
             <Th>금액 (USD)</Th>
             <Th align="left">비고</Th>
-            <Th>삭제</Th>
+            <Th>관리</Th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -63,6 +66,7 @@ export function TradeHistoryTable({ trades, onDelete, pendingDeleteId }: Props) 
               key={t.tradeId}
               trade={t}
               onDelete={onDelete}
+              onEdit={onEdit}
               isPending={pendingDeleteId === t.tradeId}
             />
           ))}
@@ -75,10 +79,12 @@ export function TradeHistoryTable({ trades, onDelete, pendingDeleteId }: Props) 
 function Row({
   trade,
   onDelete,
+  onEdit,
   isPending,
 }: {
   trade: TradeView
   onDelete: (trade: TradeView) => void
+  onEdit: (trade: TradeView) => void
   isPending: boolean
 }) {
   const meta = TYPE_META[trade.type]
@@ -110,7 +116,17 @@ function Row({
       <Td align="left" wrap className="max-w-xs break-words text-slate-600 dark:text-slate-300">
         {showMemo ? (trade.memo ?? '—') : '—'}
       </Td>
-      <Td>
+      <Td className="space-x-1">
+        <button
+          type="button"
+          onClick={() => onEdit(trade)}
+          disabled={isPending}
+          aria-label="거래 수정"
+          title="거래 수정"
+          className="inline-flex min-h-[44px] w-11 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+        >
+          <PencilIcon />
+        </button>
         <button
           type="button"
           onClick={() => onDelete(trade)}
@@ -127,6 +143,25 @@ function Row({
 }
 
 // 단순 인라인 SVG — 별도 아이콘 라이브러리 의존 회피.
+function PencilIcon() {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="h-4 w-4"
+      aria-hidden="true"
+    >
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  )
+}
+
 function TrashIcon() {
   return (
     <svg

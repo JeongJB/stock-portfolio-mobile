@@ -123,6 +123,7 @@ export function TradeForm() {
       void queryClient.invalidateQueries({ queryKey: ['portfolio'] })
       void queryClient.invalidateQueries({ queryKey: ['snapshots'] })
       void queryClient.invalidateQueries({ queryKey: ['trades'] })
+      void queryClient.invalidateQueries({ queryKey: ['backup-status'] })
     },
     onError: (err: Error) => {
       setErrorMessage(err.message)

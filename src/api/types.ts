@@ -118,3 +118,33 @@ export interface RecordTradeResponse {
   executedAt: string
   type: TradeType
 }
+
+export interface TradeSearchFilter {
+  // 비우면 전체. 여러 개면 OR.
+  types?: TradeType[]
+  ticker?: string
+  // yyyy-MM-dd (KST, 양 끝 포함)
+  from?: string
+  to?: string
+  // 종목·메모 부분 일치 (대소문자 무시)
+  text?: string
+}
+
+export interface TradeSearchResponse {
+  trades: TradeView[]
+  // 필터에 맞는 전체 건수 (limit 와 무관)
+  total: number
+  // 거래 내역에 등장한 모든 종목 (필터 선택지용, 알파벳순)
+  tickers: string[]
+}
+
+export interface BackupStatus {
+  // ISO. 이 앱에서 백업을 내보낸(또는 백업에서 복원한) 마지막 시각. 없으면 null.
+  lastBackupAt: string | null
+  // 마지막 백업 후 지난 일수 (내림). 백업한 적 없으면 null.
+  daysSinceLastBackup: number | null
+  // ISO. 거래·스냅샷·분류가 마지막으로 바뀐 시각. 없으면 null.
+  dataModifiedAt: string | null
+  // 대시보드에 백업 알림을 띄울지
+  reminderDue: boolean
+}

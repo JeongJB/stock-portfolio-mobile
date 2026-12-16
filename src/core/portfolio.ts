@@ -261,6 +261,95 @@ export function computeStateAfterDelete(
   return p.toState()
 }
 
+/**
+ * 거래 1건 수정(oldTrade → newTrade) 후 상태. 삭제와 같은 "현재 상태 - 기존 효과 + 새 효과" 방식이다.
+ * - 현금·누적 입출금: 기존 거래의 현금 효과를 되돌리고 새 거래의 효과를 더한다 (apply 와 같은 반올림).
+ * - 포지션: 영향받는 ticker(기존·새 거래의 BUY/SELL)만 시간순 local replay 로 재계산한다.
+ * 삭제 후 재입력과 달리 중간 상태(기존 거래만 빠진 상태)는 검증하지 않고 최종 상태만 검증한다
+ * — 예: 입금액을 1000 → 900 으로 고칠 때 이미 그 돈으로 매수했어도 최종 잔고가 0 이상이면 허용.
+ */
+export function computeStateAfterReplace(
+  current: PortfolioState,
+  oldTrade: Trade,
+  newTrade: Trade,
+  allTrades: Trade[],
+): PortfolioState {
+  validateTradeShape(newTrade)
+  const p = Portfolio.fromState(current)
+  const oldEffect = cashEffect(oldTrade)
+  const newEffect = cashEffect(newTrade)
+  const cash = money(p.cashUsd.minus(oldEffect.cash).plus(newEffect.cash))
+  if (cash.isNegative()) {
+    throw new DomainError(
+      `이 수정을 적용하면 현금 잔고가 음수가 됩니다 (현재 ${plain(p.cashUsd)} USD → 수정 후 ${plain(cash)} USD)`,
+    )
+  }
+  p.cashUsd = cash
+  p.cumulativeDeposit = money(p.cumulativeDeposit.minus(oldEffect.deposit).plus(newEffect.deposit))
+  p.cumulativeWithdraw = money(p.cumulativeWithdraw.minus(oldEffect.withdraw).plus(newEffect.withdraw))
+
+  const replaced = allTrades.map((t) => (t.id === oldTrade.id ? newTrade : t))
+  const tickers = new Set<string>()
+  for (const t of [oldTrade, newTrade]) {
+    if ((t.type === 'BUY' || t.type === 'SELL') && t.ticker) tickers.add(t.ticker)
+  }
+  for (const ticker of tickers) {
+    const rebuilt = recomputePosition(ticker, replaced, null)
+    if (rebuilt && rebuilt.qty.isNegative()) {
+      throw new DomainError(`이 수정을 적용하면 종목 ${ticker} 의 보유 수량이 음수가 됩니다`)
+    }
+    if (rebuilt) p.positions.set(ticker, rebuilt)
+    else p.positions.delete(ticker)
+  }
+  return p.toState()
+}
+
+/** 거래 1건이 현금·누적 입출금에 주는 효과 (apply 와 같은 반올림). */
+function cashEffect(t: Trade): { cash: Dec; deposit: Dec; withdraw: Dec } {
+  switch (t.type) {
+    case 'DEPOSIT': {
+      const a = requireCashAmount(t)
+      return { cash: a, deposit: a, withdraw: ZERO }
+    }
+    case 'WITHDRAW': {
+      const a = requireCashAmount(t)
+      return { cash: a.negated(), deposit: ZERO, withdraw: a }
+    }
+    case 'DIVIDEND':
+      return { cash: requireCashAmount(t), deposit: ZERO, withdraw: ZERO }
+    case 'BUY': {
+      const fee = t.fee != null ? money(t.fee) : ZERO
+      return { cash: money(money(requirePrice(t).times(requireQty(t))).plus(fee)).negated(), deposit: ZERO, withdraw: ZERO }
+    }
+    case 'SELL': {
+      const fee = t.fee != null ? money(t.fee) : ZERO
+      return { cash: money(money(requirePrice(t).times(requireQty(t))).minus(fee)), deposit: ZERO, withdraw: ZERO }
+    }
+  }
+}
+
+/** apply 가 요구하는 필수 필드·양수 조건 (잔고 조건 제외). */
+function validateTradeShape(t: Trade): void {
+  switch (t.type) {
+    case 'DEPOSIT':
+    case 'WITHDRAW':
+      requirePositive(requireCashAmount(t), `${t.type} 금액은 0보다 커야 한다`)
+      return
+    case 'DIVIDEND':
+      if (requireTicker(t).trim() === '') throw new DomainError('DIVIDEND 거래에는 ticker 가 필요하다')
+      requirePositive(requireCashAmount(t), 'DIVIDEND 금액은 0보다 커야 한다')
+      return
+    case 'BUY':
+    case 'SELL':
+      if (requireTicker(t).trim() === '') throw new DomainError(`${t.type} 거래에는 ticker 가 필요하다`)
+      requirePositive(requireQty(t), `${t.type} 수량은 0보다 커야 한다`)
+      requirePrice(t)
+      return
+    default:
+      throw new DomainError(`알 수 없는 거래 종류: ${String((t as Trade).type)}`)
+  }
+}
+
 function compareTrades(a: Trade, b: Trade): number {
   const ta = Date.parse(a.executedAt)
   const tb = Date.parse(b.executedAt)
@@ -269,11 +358,11 @@ function compareTrades(a: Trade, b: Trade): number {
 }
 
 /** 특정 ticker 의 BUY/SELL(대상 제외) 을 시간순으로 재적용. 0건이거나 수량 0 이면 null. */
-function recomputePosition(ticker: string, allTrades: Trade[], target: Trade): WorkingPosition | null {
+function recomputePosition(ticker: string, allTrades: Trade[], target: Trade | null): WorkingPosition | null {
   const tickerTrades = allTrades
     .filter(
       (t) =>
-        t.id !== target.id && t.ticker === ticker && (t.type === 'BUY' || t.type === 'SELL'),
+        t.id !== target?.id && t.ticker === ticker && (t.type === 'BUY' || t.type === 'SELL'),
     )
     .sort(compareTrades)
   if (tickerTrades.length === 0) return null

@@ -1,48 +1,79 @@
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { deleteTrade, listTrades } from '../api/client'
-import type { TradeView } from '../api/types'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { deleteTrade, searchTrades, updateTrade } from '../api/client'
+import type { RecordTradeRequest, TradeSearchFilter, TradeView } from '../api/types'
 import { useToast } from '../app/toastContext'
 import { DeleteTradeModal } from '../components/history/DeleteTradeModal'
+import { EditTradeModal } from '../components/history/EditTradeModal'
+import { TradeFilterBar } from '../components/history/TradeFilterBar'
+import { isFilterEmpty } from '../components/history/tradeFilter'
 import { TradeHistoryTable } from '../components/history/TradeHistoryTable'
 
-const HISTORY_LIMIT = 200
+const PAGE_SIZE = 100
 
 export function History() {
   const queryClient = useQueryClient()
   const { showToast } = useToast()
-  const [target, setTarget] = useState<TradeView | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<TradeView | null>(null)
+  const [editTarget, setEditTarget] = useState<TradeView | null>(null)
+  const [filter, setFilter] = useState<TradeSearchFilter>({})
+  const [limit, setLimit] = useState(PAGE_SIZE)
 
   const query = useQuery({
-    queryKey: ['trades', HISTORY_LIMIT],
-    queryFn: () => listTrades(HISTORY_LIMIT),
+    queryKey: ['trades', 'search', filter, limit],
+    queryFn: () => searchTrades(filter, limit),
+    // 필터·더 보기 전환 중에도 기존 목록을 유지해 화면이 깜빡이지 않게 한다.
+    placeholderData: keepPreviousData,
   })
+
+  // 거래 / 포트폴리오 / 스냅샷 / 백업 알림 모두 영향 받음 — 일괄 invalidate.
+  const invalidateAll = () => {
+    void queryClient.invalidateQueries({ queryKey: ['trades'] })
+    void queryClient.invalidateQueries({ queryKey: ['portfolio'] })
+    void queryClient.invalidateQueries({ queryKey: ['snapshots'] })
+    void queryClient.invalidateQueries({ queryKey: ['backup-status'] })
+  }
 
   const deleteMutation = useMutation({
     mutationFn: deleteTrade,
     onSuccess: () => {
-      // 거래 / 포트폴리오 / 스냅샷 모두 영향 받음 — 일괄 invalidate.
-      void queryClient.invalidateQueries({ queryKey: ['trades'] })
-      void queryClient.invalidateQueries({ queryKey: ['portfolio'] })
-      void queryClient.invalidateQueries({ queryKey: ['snapshots'] })
+      invalidateAll()
       showToast('거래가 삭제되었습니다', 'success')
-      setTarget(null)
+      setDeleteTarget(null)
     },
     onError: (e: Error) => {
-      // 422/404 메시지가 그대로 흘러와 사용자가 무엇이 잘못됐는지 식별 가능.
       showToast(`삭제 실패: ${e.message}`, 'error')
     },
   })
+
+  const editMutation = useMutation({
+    mutationFn: ({ id, req }: { id: string; req: RecordTradeRequest }) => updateTrade(id, req),
+    onSuccess: () => {
+      invalidateAll()
+      showToast('거래가 수정되었습니다', 'success')
+      setEditTarget(null)
+    },
+  })
+
+  const changeFilter = (next: TradeSearchFilter) => {
+    setFilter(next)
+    setLimit(PAGE_SIZE)
+  }
+
+  const data = query.data
+  const filtered = !isFilterEmpty(filter)
 
   return (
     <section className="space-y-4">
       <div className="space-y-1">
         <h2 className="text-xl font-medium">거래 내역</h2>
         <p className="text-sm text-slate-600 dark:text-slate-300">
-          최근 {HISTORY_LIMIT}건까지의 거래를 시각 역순으로 보여줍니다.
+          거래를 시각 역순으로 보여줍니다. 연필 버튼으로 수정, 휴지통 버튼으로 삭제합니다.
           금액은 USD 기준으로만 표시됩니다 (거래 시점 환율을 박제하지 않음).
         </p>
       </div>
+
+      <TradeFilterBar filter={filter} tickers={data?.tickers ?? []} onChange={changeFilter} />
 
       {query.isPending && <HistorySkeleton />}
 
@@ -61,22 +92,57 @@ export function History() {
         </div>
       )}
 
-      {query.isSuccess && (
-        <TradeHistoryTable
-          trades={query.data}
-          onDelete={(trade) => setTarget(trade)}
-          pendingDeleteId={deleteMutation.isPending ? target?.tradeId ?? null : null}
+      {data && (
+        <>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {filtered ? '조건에 맞는 거래' : '전체 거래'} {data.total.toLocaleString('ko-KR')}건
+            {data.total > data.trades.length && ` 중 ${data.trades.length.toLocaleString('ko-KR')}건 표시`}
+          </p>
+          <TradeHistoryTable
+            trades={data.trades}
+            onDelete={(trade) => setDeleteTarget(trade)}
+            onEdit={(trade) => {
+              editMutation.reset()
+              setEditTarget(trade)
+            }}
+            emptyMessage={filtered ? '조건에 맞는 거래가 없습니다.' : undefined}
+            pendingDeleteId={deleteMutation.isPending ? deleteTarget?.tradeId ?? null : null}
+          />
+          {data.total > data.trades.length && (
+            <div className="flex justify-center">
+              <button
+                type="button"
+                onClick={() => setLimit((n) => n + PAGE_SIZE)}
+                disabled={query.isFetching}
+                className="min-h-[44px] rounded-md border border-slate-300 px-4 py-2 text-sm hover:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:hover:bg-slate-800"
+              >
+                {query.isFetching ? '불러오는 중...' : `${PAGE_SIZE}건 더 보기`}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      {deleteTarget && (
+        <DeleteTradeModal
+          trade={deleteTarget}
+          isPending={deleteMutation.isPending}
+          onCancel={() => {
+            if (!deleteMutation.isPending) setDeleteTarget(null)
+          }}
+          onConfirm={() => deleteMutation.mutate(deleteTarget.tradeId)}
         />
       )}
 
-      {target && (
-        <DeleteTradeModal
-          trade={target}
-          isPending={deleteMutation.isPending}
+      {editTarget && (
+        <EditTradeModal
+          trade={editTarget}
+          isPending={editMutation.isPending}
+          errorMessage={editMutation.error ? editMutation.error.message : null}
           onCancel={() => {
-            if (!deleteMutation.isPending) setTarget(null)
+            if (!editMutation.isPending) setEditTarget(null)
           }}
-          onConfirm={() => deleteMutation.mutate(target.tradeId)}
+          onSubmit={(req) => editMutation.mutate({ id: editTarget.tradeId, req })}
         />
       )}
     </section>

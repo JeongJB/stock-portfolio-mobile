@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { getPortfolio } from '../api/client'
+import { useCallback, useRef, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { getBackupStatus, getPortfolio, snoozeBackupReminder } from '../api/client'
 import { SummaryCards } from '../components/dashboard/SummaryCards'
 import { AllocationPanel } from '../components/dashboard/AllocationPanel'
 import { PositionsTable } from '../components/dashboard/PositionsTable'
@@ -13,6 +13,7 @@ import { useDst } from '../app/dstContext'
 import { Link } from 'react-router-dom'
 import { getKisKeyStatus } from '../core/runtime'
 import { useToast } from '../app/toastContext'
+import { usePullRefreshHandler } from '../app/pullRefreshContext'
 
 export function Dashboard() {
   const { dstActive } = useDst()
@@ -45,8 +46,10 @@ export function Dashboard() {
 
   // 시세 새로고침: 캐시 read 를 건너뛰고 KIS 직접 조회 후 react-query 캐시를 새 값으로 교체.
   // 1회성 액션이라 useMutation 없이 단순 fetch + setQueryData 로 충분 (refetch 추가 호출 없음).
-  const handleRefresh = async () => {
-    if (refreshing) return
+  const refreshingRef = useRef(false)
+  const handleRefresh = useCallback(async () => {
+    if (refreshingRef.current) return
+    refreshingRef.current = true
     setRefreshing(true)
     try {
       const fresh = await getPortfolio(dstActive, true)
@@ -56,9 +59,12 @@ export function Dashboard() {
       const message = err instanceof Error ? err.message : String(err)
       showToast(`시세 새로고침 실패: ${message}`, 'error')
     } finally {
+      refreshingRef.current = false
       setRefreshing(false)
     }
-  }
+  }, [dstActive, queryClient, showToast])
+  // 화면을 아래로 당겨 새로고침: 대시보드에서는 시세 재조회 버튼과 같은 동작 (캐시 무시).
+  usePullRefreshHandler(handleRefresh)
 
   if (query.isPending) {
     return <DashboardSkeleton />
@@ -86,6 +92,7 @@ export function Dashboard() {
   return (
     <div className="space-y-4">
     <KisSetupBanner />
+    <BackupReminderBanner />
     <div ref={captureRef} className="space-y-4">
       <div className="flex justify-end gap-2">
         <AmountMaskToggle masked={masked} onToggle={toggleMask} />
@@ -136,6 +143,46 @@ function KisSetupBanner() {
       <Link to="/settings" className="font-medium underline">
         설정에서 입력하기
       </Link>
+    </section>
+  )
+}
+
+// 데이터는 휴대폰에만 있으므로 오래 백업하지 않았으면 알린다 (조건은 service.backupStatus).
+function BackupReminderBanner() {
+  const queryClient = useQueryClient()
+  const { data } = useQuery({
+    queryKey: ['backup-status'],
+    queryFn: getBackupStatus,
+    staleTime: 0,
+  })
+  const snooze = useMutation({
+    mutationFn: snoozeBackupReminder,
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['backup-status'] }),
+  })
+  if (!data?.reminderDue) return null
+  return (
+    <section className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900 dark:border-sky-900/50 dark:bg-sky-950/30 dark:text-sky-100">
+      <p>
+        {data.daysSinceLastBackup == null
+          ? '아직 백업한 적이 없습니다. 데이터는 이 휴대폰에만 있으니 백업 파일을 만들어 두세요.'
+          : `마지막 백업 후 ${data.daysSinceLastBackup}일이 지났고 그 사이 데이터가 바뀌었습니다.`}
+      </p>
+      <div className="flex gap-2">
+        <Link
+          to="/settings"
+          className="inline-flex min-h-[40px] items-center rounded-md bg-sky-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-800"
+        >
+          지금 백업
+        </Link>
+        <button
+          type="button"
+          onClick={() => snooze.mutate()}
+          disabled={snooze.isPending}
+          className="min-h-[40px] rounded-md border border-sky-300 px-3 py-1.5 text-xs hover:bg-sky-100 disabled:opacity-60 dark:border-sky-800 dark:hover:bg-sky-900/40"
+        >
+          3일 뒤 다시 알림
+        </button>
+      </div>
     </section>
   )
 }
