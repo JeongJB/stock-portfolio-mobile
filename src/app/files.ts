@@ -3,7 +3,8 @@ import { Directory, Encoding, Filesystem } from '@capacitor/filesystem'
 import { Share } from '@capacitor/share'
 
 // 파일 저장·공유. Android WebView 에서는 <a download> 가 동작하지 않으므로 Filesystem/Share 플러그인을 쓴다.
-// 저장 위치: 휴대폰 내부 저장소의 Documents/StockPortfolio/ (파일 앱에서 보임, 앱 삭제 후에도 남음).
+// 저장 위치: 백업은 내부 저장소의 Documents/StockPortfolio/, 이미지는 Pictures/StockPortfolio/
+// (파일·갤러리 앱에서 보임, 앱 삭제 후에도 남음).
 
 const FOLDER = 'StockPortfolio'
 
@@ -43,18 +44,29 @@ export async function shareTextFile(filename: string, text: string, title: strin
   }
 }
 
-/** PNG data URL 을 공유 시트로 (갤러리 저장·메신저 전송 등). 웹에서는 다운로드. */
-export async function sharePng(dataUrl: string, filename: string): Promise<void> {
+const IMAGE_FOLDER = `Pictures/${FOLDER}`
+
+/**
+ * PNG data URL 을 휴대폰 사진 폴더(Pictures/StockPortfolio)에 저장. 갤러리 앱에 바로 보인다.
+ * Filesystem 플러그인이 외부 저장소 쓰기 후 MediaScanner 로 색인하고, Android 10 이하에서는 저장소 권한을 요청한다.
+ * 웹에서는 다운로드. 반환값은 화면에 보여줄 위치 설명.
+ */
+export async function savePng(dataUrl: string, filename: string): Promise<string> {
   if (!Capacitor.isNativePlatform()) {
     const link = document.createElement('a')
     link.download = filename
     link.href = dataUrl
     link.click()
-    return
+    return `다운로드 폴더 (${filename})`
   }
   const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1)
-  const written = await Filesystem.writeFile({ path: filename, data: base64, directory: Directory.Cache })
-  await Share.share({ title: filename, files: [written.uri] })
+  await Filesystem.writeFile({
+    path: `${IMAGE_FOLDER}/${filename}`,
+    data: base64,
+    directory: Directory.ExternalStorage,
+    recursive: true,
+  })
+  return `갤러리 (${IMAGE_FOLDER}/${filename})`
 }
 
 function downloadInBrowser(blob: Blob, filename: string): void {

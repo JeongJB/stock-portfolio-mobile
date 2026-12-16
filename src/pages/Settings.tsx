@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { getAutoSnapshotEnabled, markBackupDone, restoreUserData, setAutoSnapshotEnabled } from '../api/client'
 import { useDst } from '../app/dstContext'
 import { formatKstDate } from '../app/format'
 import { saveTextFile, shareTextFile } from '../app/files'
@@ -23,6 +24,7 @@ export function Settings() {
       <KisKeysCard />
       <BackupCard />
       <RestoreCard />
+      <AutoSnapshotCard />
       <SecurityNote />
     </div>
   )
@@ -128,6 +130,7 @@ function KisKeysCard() {
 
 function BackupCard() {
   const { showToast } = useToast()
+  const queryClient = useQueryClient()
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -149,6 +152,9 @@ function BackupCard() {
       } else {
         await shareTextFile(filename, text, '포트폴리오 백업')
       }
+      // 백업 알림 기준 시각 갱신 (공유 시트에서 취소했는지는 알 수 없어 공유도 백업으로 본다)
+      await markBackupDone().catch(() => undefined)
+      void queryClient.invalidateQueries({ queryKey: ['backup-status'] })
     } catch (e) {
       showToast(`백업 실패: ${e instanceof Error ? e.message : String(e)}`, 'error')
     } finally {
@@ -233,8 +239,7 @@ function RestoreCard() {
     if (!window.confirm('현재 앱의 모든 거래·스냅샷·분류를 백업 내용으로 교체합니다. 계속할까요?')) return
     setBusy(true)
     try {
-      const { repo } = await getRuntime()
-      await repo.replaceUserData(pending.data)
+      await restoreUserData(pending.data)
       await queryClient.invalidateQueries()
       showToast('복원 완료', 'success')
       setPending(null)
@@ -297,6 +302,38 @@ function RestoreCard() {
           </button>
         </div>
       )}
+    </section>
+  )
+}
+
+function AutoSnapshotCard() {
+  const queryClient = useQueryClient()
+  const { showToast } = useToast()
+  const { data: enabled } = useQuery({ queryKey: ['auto-snapshot'], queryFn: getAutoSnapshotEnabled })
+  const toggle = useMutation({
+    mutationFn: (next: boolean) => setAutoSnapshotEnabled(next),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['auto-snapshot'] }),
+    onError: (e: Error) => showToast(`설정 저장 실패: ${e.message}`, 'error'),
+  })
+  return (
+    <section className={cardClass}>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-base font-semibold">스냅샷 자동 기록</h2>
+        <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="h-5 w-5"
+            checked={enabled ?? false}
+            disabled={enabled == null || toggle.isPending}
+            onChange={(e) => toggle.mutate(e.target.checked)}
+          />
+          {enabled ? '켜짐' : '꺼짐'}
+        </label>
+      </div>
+      <p className="text-xs text-slate-500 dark:text-slate-400">
+        앱을 열거나 다시 돌아왔을 때 오늘(KST) 스냅샷이 없으면 자동으로 박제합니다. 이미 오늘 스냅샷이 있으면(직접 박제 포함)
+        덮어쓰지 않고, 시세를 못 받은 종목이 있으면 평가액이 틀어지므로 다음 기회로 미룹니다.
+      </p>
     </section>
   )
 }

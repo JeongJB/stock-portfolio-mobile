@@ -16,16 +16,24 @@ interface Props {
   data: PortfolioView
   /** 평가액·원금·평가손익·현금 같은 절대 금액을 가린다. IRR/단순 수익률(%) 은 영향 없음. */
   masked?: boolean
+  /** 총액 카드 오른쪽 위 아이콘 버튼들 (금액 숨기기·새로고침·이미지 저장). 이미지 캡처에서는 빠진다. */
+  actions?: React.ReactNode
 }
 
-export function SummaryCards({ data, masked = false }: Props) {
+/**
+ * 대시보드 상단: 총액과 당일 변동을 크게, 나머지 지표는 2열 격자로.
+ * 휴대폰 첫 화면에서 핵심 숫자가 한눈에 들어오도록 세로 길이를 줄인다.
+ */
+export function SummaryCards({ data, masked = false, actions }: Props) {
   const { currency } = useCurrency()
+  const isUsd = currency === 'USD'
 
-  const totalAssets = currency === 'USD' ? data.totalAssetsUsd : data.totalAssetsKrw
-  const marketValue = currency === 'USD' ? data.totalMarketValueUsd : data.totalMarketValueKrw
-  const principal = currency === 'USD' ? data.principalUsd : data.principalKrw
-  const pnl = currency === 'USD' ? data.totalUnrealizedPnlUsd : data.totalUnrealizedPnlKrw
-  const cash = currency === 'USD' ? data.cashUsd : data.cashKrw
+  const totalAssets = isUsd ? data.totalAssetsUsd : data.totalAssetsKrw
+  const marketValue = isUsd ? data.totalMarketValueUsd : data.totalMarketValueKrw
+  const principal = isUsd ? data.principalUsd : data.principalKrw
+  const pnl = isUsd ? data.totalUnrealizedPnlUsd : data.totalUnrealizedPnlKrw
+  const cash = isUsd ? data.cashUsd : data.cashKrw
+  const dailyChange = isUsd ? data.dailyChangeUsd : data.dailyChangeKrw
 
   const fmtMoney = (v: string | null | undefined) =>
     masked ? maskedMoney(currency) : formatMoney(v, currency)
@@ -34,20 +42,39 @@ export function SummaryCards({ data, masked = false }: Props) {
 
   return (
     <section className="space-y-3">
-      <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
-        <Card label="총액 (현금+평가액)" value={fmtMoney(totalAssets)} />
-        <Card label="평가액" value={fmtMoney(marketValue)} />
-        <Card label="원금" value={fmtMoney(principal)} />
-        <Card
-          label="평가손익"
-          value={fmtSigned(pnl)}
-          valueClass={pnlColorClass(pnl)}
-        />
+      <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
+        <div className="flex items-start justify-between gap-2">
+          <div className="text-xs text-slate-500 dark:text-slate-400">총액 (현금+평가액)</div>
+          {actions && (
+            <div className="-mr-2 -mt-2 flex items-center" data-capture-exclude="true">
+              {actions}
+            </div>
+          )}
+        </div>
+        <div className="truncate text-3xl font-bold tabular-nums" title={fmtMoney(totalAssets)}>
+          {fmtMoney(totalAssets)}
+        </div>
+        <div className="mt-1 text-sm tabular-nums">
+          {dailyChange == null ? (
+            <span className="text-slate-500 dark:text-slate-400">당일 변동 —</span>
+          ) : (
+            <span className={pnlColorClass(dailyChange)}>
+              <span className="text-slate-500 dark:text-slate-400">당일 </span>
+              {fmtSigned(dailyChange)} ({formatSignedPercent(data.dailyChangeRatio)})
+            </span>
+          )}
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-3">
+        <Card label="평가손익" value={fmtSigned(pnl)} valueClass={pnlColorClass(pnl)} />
         <Card
           label="연환산 수익률 (IRR)"
           value={formatSignedPercent(data.irr)}
           valueClass={pnlColorClass(data.irr)}
         />
+        <Card label="평가액" value={fmtMoney(marketValue)} />
+        <Card label="원금" value={fmtMoney(principal)} />
+        <Card label="현금 (USD 잔고)" value={fmtMoney(cash)} />
         <Card
           label="단순 수익률"
           value={formatSignedPercent(data.simpleReturn)}
@@ -55,9 +82,6 @@ export function SummaryCards({ data, masked = false }: Props) {
         />
       </div>
       <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-        <span>
-          현금: <span className="text-slate-700 dark:text-slate-200">{fmtMoney(cash)}</span>
-        </span>
         <span>
           USD/KRW: <span className="text-slate-700 dark:text-slate-200">{formatRate(data.usdKrwRate)}</span>
         </span>
@@ -125,12 +149,12 @@ function Card({
   return (
     // min-w-0 로 grid item 이 콘텐츠 너비를 따르지 않고 셀 폭에 맞춰 줄어들도록 허용.
     // truncate 가 동작하려면 부모 chain 모두 min-w-0 필요.
-    <div className="min-w-0 rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900">
-      <div className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
+    <div className="min-w-0 rounded-lg border border-slate-200 bg-white px-3 py-2.5 dark:border-slate-700 dark:bg-slate-900 sm:p-4">
+      <div className="truncate text-xs text-slate-500 dark:text-slate-400">
         {label}
       </div>
       <div
-        className={`mt-1 truncate text-xl font-semibold tabular-nums ${valueClass ?? ''}`}
+        className={`mt-0.5 truncate text-base font-semibold tabular-nums sm:text-xl ${valueClass ?? ''}`}
         title={value}
       >
         {value}

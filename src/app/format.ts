@@ -128,6 +128,12 @@ export function formatKstDate(date: Date = new Date()): string {
   return `${lookup.year}-${lookup.month}-${lookup.day}`
 }
 
+// 파일 이름용 KST 시각 "yyyy-MM-dd-HHmmss". 한국은 서머타임이 없어 고정 +9시간으로 충분하다.
+export function formatKstFileStamp(date: Date = new Date()): string {
+  const iso = new Date(date.getTime() + 9 * 60 * 60 * 1000).toISOString() // 2026-12-16T21:30:45.123Z (KST 벽시계)
+  return `${iso.slice(0, 10)}-${iso.slice(11, 19).replace(/:/g, '')}`
+}
+
 // KST 기준 오늘 날짜에서 n개월을 뺀 "yyyy-MM-dd" 반환.
 // Date.setMonth 의 표준 동작(예: 3월 31일 - 1개월 = 3월 3일)을 그대로 따른다.
 // 1인용 차트 기간 필터에는 정확한 day-overflow 보정이 불필요.

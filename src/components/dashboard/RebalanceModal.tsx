@@ -26,6 +26,19 @@ interface Props {
 }
 
 export function RebalanceModal({ open, portfolio, initialTicker, onClose }: Props) {
+  if (!open) return null
+  // 열릴 때마다(또는 다른 종목으로 열 때) 새로 마운트해 입력·결과 상태를 초기화한다.
+  return (
+    <RebalanceDialog
+      key={initialTicker ?? ''}
+      portfolio={portfolio}
+      initialTicker={initialTicker}
+      onClose={onClose}
+    />
+  )
+}
+
+function RebalanceDialog({ portfolio, initialTicker, onClose }: Omit<Props, 'open'>) {
   const navigate = useNavigate()
 
   // 시세 실패 종목은 옵션에서 제외 — 호출부에서 비활성화되긴 하지만 dropdown 변경도 가드.
@@ -36,7 +49,8 @@ export function RebalanceModal({ open, portfolio, initialTicker, onClose }: Prop
 
   const [ticker, setTicker] = useState<string>(initialTicker ?? candidates[0]?.ticker ?? '')
   const [basisMode, setBasisMode] = useState<BasisMode>(loadBasisMode)
-  const [targetPctInput, setTargetPctInput] = useState<string>('')
+  // 사용자가 입력한 목표 비중. 입력 전(null)에는 현재 비중을 기본값으로 보여준다.
+  const [targetPctInput, setTargetPctInput] = useState<string | null>(null)
   // 계산 시점의 target/basisMode 도 함께 박아 input 이 바뀌어도 결과 카드 표시가 고정되게 한다.
   const [result, setResult] = useState<{
     computed: RebalanceResult
@@ -67,48 +81,33 @@ export function RebalanceModal({ open, portfolio, initialTicker, onClose }: Prop
     return (mv / denominatorUsd) * 100
   }, [selectedPosition, denominatorUsd, denominatorValid])
 
-  // 모달이 열릴 때 prefill ticker (initialTicker 가 바뀌어도 동일).
-  useEffect(() => {
-    if (!open) return
-    const next = initialTicker ?? candidates[0]?.ticker ?? ''
-    setTicker(next)
-    setResult(null)
-    setErrorMsg(null)
-  }, [open, initialTicker, candidates])
+  const targetPctValue = targetPctInput ?? (currentWeightPct == null ? '' : currentWeightPct.toFixed(2))
 
-  // 종목 변경 시 목표 비중 input default = 현재 비중. 계산 결과 reset.
-  useEffect(() => {
-    if (!open) return
-    if (currentWeightPct == null) {
-      setTargetPctInput('')
-      return
-    }
-    setTargetPctInput(currentWeightPct.toFixed(2))
+  // 종목 변경 시 목표 비중 input 을 현재 비중(기본값)으로 되돌리고 계산 결과 reset.
+  const handleTickerChange = (next: string) => {
+    setTicker(next)
+    setTargetPctInput(null)
     setResult(null)
     setErrorMsg(null)
-  }, [open, ticker, currentWeightPct])
+  }
 
   // ESC 로 닫기.
   useEffect(() => {
-    if (!open) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [open, onClose])
+  }, [onClose])
 
   // 모달 열릴 때 body scroll lock.
   useEffect(() => {
-    if (!open) return
     const prev = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     return () => {
       document.body.style.overflow = prev
     }
-  }, [open])
-
-  if (!open) return null
+  }, [])
 
   const usdKrwRate = Number(portfolio.usdKrwRate)
   const rateValid = Number.isFinite(usdKrwRate) && usdKrwRate > 0
@@ -119,7 +118,7 @@ export function RebalanceModal({ open, portfolio, initialTicker, onClose }: Prop
       setErrorMsg('종목을 선택하세요.')
       return
     }
-    const target = Number(targetPctInput)
+    const target = Number(targetPctValue)
     if (!Number.isFinite(target) || target <= 0 || target > 100) {
       setErrorMsg('목표 비중은 0 초과 100 이하의 값이어야 합니다.')
       return
@@ -137,7 +136,8 @@ export function RebalanceModal({ open, portfolio, initialTicker, onClose }: Prop
     if (typeof window !== 'undefined') {
       window.localStorage.setItem(BASIS_MODE_KEY, next)
     }
-    // 모드가 바뀌면 현재 비중도 바뀌므로 결과 카드는 reset (input default 도 useEffect 가 갱신).
+    // 모드가 바뀌면 현재 비중도 바뀌므로 목표 비중을 새 현재 비중(기본값)으로 되돌리고 결과 카드 reset.
+    setTargetPctInput(null)
     setResult(null)
     setErrorMsg(null)
   }
@@ -188,7 +188,7 @@ export function RebalanceModal({ open, portfolio, initialTicker, onClose }: Prop
               <span className="text-slate-600 dark:text-slate-300">종목</span>
               <select
                 value={ticker}
-                onChange={(e) => setTicker(e.target.value)}
+                onChange={(e) => handleTickerChange(e.target.value)}
                 className="rounded-md border border-slate-300 bg-white px-3 py-2 font-mono tabular-nums text-slate-900 focus:border-slate-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
               >
                 {candidates.map((p) => (
@@ -254,7 +254,7 @@ export function RebalanceModal({ open, portfolio, initialTicker, onClose }: Prop
               <input
                 type="text"
                 inputMode="decimal"
-                value={targetPctInput}
+                value={targetPctValue}
                 onChange={(e) => setTargetPctInput(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {

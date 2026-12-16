@@ -68,6 +68,11 @@ describe('PortfolioService', () => {
     const ko = view.positions.find((p) => p.ticker === 'KO')!
     expect(ko.unrealizedPnlUsd).toBe('60.0000') // 300 - 250 + 배당 10
     expect(view.totalUnrealizedPnlUsd).toBe('560.0000')
+    // 당일 변동: 두 종목 모두 +1.23% → 전일가 = 현재가/1.0123
+    // AAPL 10 × (150 - 148.1774...) + KO 5 × (60 - 59.2709...) = 18.2258 + 3.6452 = 21.8711
+    expect(view.dailyChangeUsd).toBe('21.8710')
+    expect(view.dailyChangeRatio).toBe('0.012300')
+    expect(view.dailyChangeKrw).toBe('30619.4000')
   })
 
   it('거래소 자동 탐색(NAS 실패 → NYS) 후 META 박제, 같은 10분 슬롯은 캐시 사용', async () => {

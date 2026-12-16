@@ -186,6 +186,15 @@ export class Repository {
     await this.db.transaction([{ sql: 'DELETE FROM trades WHERE id = ?', params: [tradeId] }, ...replaceDerived(newState)])
   }
 
+  /** 거래 수정(같은 id 의 행 교체) + 파생 캐시 교체를 한 트랜잭션으로. */
+  async replaceTradeAndDerived(oldId: string, trade: Trade, newState: PortfolioState): Promise<void> {
+    await this.db.transaction([
+      { sql: 'DELETE FROM trades WHERE id = ?', params: [oldId] },
+      insertTrade(trade),
+      ...replaceDerived(newState),
+    ])
+  }
+
   // ---- 거래 ----
 
   async listAllTrades(): Promise<Trade[]> {
@@ -213,6 +222,11 @@ export class Repository {
       { sql: 'INSERT OR REPLACE INTO snapshots (date, body) VALUES (?, ?)', params: [s.date, JSON.stringify(s)] },
     ])
     return existed.length > 0
+  }
+
+  async hasSnapshot(date: string): Promise<boolean> {
+    const rows = await this.db.query('SELECT 1 FROM snapshots WHERE date = ?', [date])
+    return rows.length > 0
   }
 
   async findSnapshots(from: string, to: string): Promise<SnapshotView[]> {

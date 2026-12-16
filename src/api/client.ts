@@ -1,10 +1,14 @@
 import { getRuntime } from '../core/runtime'
+import type { UserData } from '../core/db'
 import type {
+  BackupStatus,
   PortfolioView,
   RecordTradeRequest,
   RecordTradeResponse,
   SnapshotListResponse,
   SnapshotView,
+  TradeSearchFilter,
+  TradeSearchResponse,
   TradeView,
 } from './types'
 
@@ -31,6 +35,16 @@ export async function listTrades(limit = 200): Promise<TradeView[]> {
   return service.recentTrades(limit)
 }
 
+export async function searchTrades(filter: TradeSearchFilter, limit: number): Promise<TradeSearchResponse> {
+  const { service } = await getRuntime()
+  return service.searchTrades(filter, limit)
+}
+
+export async function updateTrade(id: string, req: RecordTradeRequest): Promise<RecordTradeResponse> {
+  const { service } = await getRuntime()
+  return service.updateTrade(id, req)
+}
+
 export async function deleteTrade(id: string): Promise<void> {
   const { service } = await getRuntime()
   await service.deleteTrade(id)
@@ -49,4 +63,44 @@ export interface UpdateSectorResponse {
 export async function updateSector(ticker: string, sector: string | null): Promise<UpdateSectorResponse> {
   const { service } = await getRuntime()
   return service.updateSector(ticker, sector)
+}
+
+// ---- 스냅샷 자동 기록 ----
+
+/** 오늘(KST) 스냅샷이 없고 조건이 맞으면 박제. 저장했으면 스냅샷, 아니면 null. */
+export async function autoSnapshotIfDue(dstActive = false): Promise<SnapshotView | null> {
+  const { service } = await getRuntime()
+  return service.autoSnapshotIfDue(dstActive)
+}
+
+export async function getAutoSnapshotEnabled(): Promise<boolean> {
+  const { service } = await getRuntime()
+  return service.isAutoSnapshotEnabled()
+}
+
+export async function setAutoSnapshotEnabled(enabled: boolean): Promise<void> {
+  const { service } = await getRuntime()
+  await service.setAutoSnapshotEnabled(enabled)
+}
+
+// ---- 백업 알림 ----
+
+export async function getBackupStatus(): Promise<BackupStatus> {
+  const { service } = await getRuntime()
+  return service.backupStatus()
+}
+
+export async function markBackupDone(): Promise<void> {
+  const { service } = await getRuntime()
+  await service.markBackupDone()
+}
+
+export async function snoozeBackupReminder(): Promise<void> {
+  const { service } = await getRuntime()
+  await service.snoozeBackupReminder()
+}
+
+export async function restoreUserData(data: UserData): Promise<void> {
+  const { service } = await getRuntime()
+  await service.restoreUserData(data)
 }
