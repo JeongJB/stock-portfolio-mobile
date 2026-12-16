@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { deleteTrade, searchTrades, updateTrade } from '../api/client'
 import type { RecordTradeRequest, TradeSearchFilter, TradeView } from '../api/types'
@@ -8,6 +9,7 @@ import { EditTradeModal } from '../components/history/EditTradeModal'
 import { TradeFilterBar } from '../components/history/TradeFilterBar'
 import { isFilterEmpty } from '../components/history/tradeFilter'
 import { TradeHistoryTable } from '../components/history/TradeHistoryTable'
+import { TradeDetailSheet } from '../components/history/TradeDetailSheet'
 
 const PAGE_SIZE = 100
 
@@ -16,7 +18,14 @@ export function History() {
   const { showToast } = useToast()
   const [deleteTarget, setDeleteTarget] = useState<TradeView | null>(null)
   const [editTarget, setEditTarget] = useState<TradeView | null>(null)
-  const [filter, setFilter] = useState<TradeSearchFilter>({})
+  const [selected, setSelected] = useState<TradeView | null>(null)
+  const closeSelected = useCallback(() => setSelected(null), [])
+  // ?ticker=AAPL 로 들어오면 (대시보드 종목 상세의 "거래 내역") 그 종목으로 거른 상태로 시작
+  const [searchParams] = useSearchParams()
+  const [filter, setFilter] = useState<TradeSearchFilter>(() => {
+    const ticker = searchParams.get('ticker')?.trim().toUpperCase()
+    return ticker ? { ticker } : {}
+  })
   const [limit, setLimit] = useState(PAGE_SIZE)
 
   const query = useQuery({
@@ -68,8 +77,8 @@ export function History() {
       <div className="space-y-1">
         <h2 className="text-xl font-medium">거래 내역</h2>
         <p className="text-sm text-slate-600 dark:text-slate-300">
-          거래를 시각 역순으로 보여줍니다. 연필 버튼으로 수정, 휴지통 버튼으로 삭제합니다.
-          금액은 USD 기준으로만 표시됩니다 (거래 시점 환율을 박제하지 않음).
+          거래를 누르면 상세 내용과 수정·삭제 버튼이 나옵니다 (넓은 화면에서는 표의 연필·휴지통 버튼).
+          금액은 USD 기준입니다 (거래 시점 환율은 저장하지 않음).
         </p>
       </div>
 
@@ -105,6 +114,7 @@ export function History() {
               editMutation.reset()
               setEditTarget(trade)
             }}
+            onSelect={setSelected}
             emptyMessage={filtered ? '조건에 맞는 거래가 없습니다.' : undefined}
             pendingDeleteId={deleteMutation.isPending ? deleteTarget?.tradeId ?? null : null}
           />
@@ -121,6 +131,22 @@ export function History() {
             </div>
           )}
         </>
+      )}
+
+      {selected && (
+        <TradeDetailSheet
+          trade={selected}
+          onClose={closeSelected}
+          onEdit={(trade) => {
+            setSelected(null)
+            editMutation.reset()
+            setEditTarget(trade)
+          }}
+          onDelete={(trade) => {
+            setSelected(null)
+            setDeleteTarget(trade)
+          }}
+        />
       )}
 
       {deleteTarget && (

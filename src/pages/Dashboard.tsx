@@ -1,10 +1,11 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getBackupStatus, getPortfolio, snoozeBackupReminder } from '../api/client'
 import { SummaryCards } from '../components/dashboard/SummaryCards'
 import { AllocationPanel } from '../components/dashboard/AllocationPanel'
 import { PositionsTable } from '../components/dashboard/PositionsTable'
-import { AmountMaskToggle } from '../components/dashboard/AmountMaskToggle'
+import { AmountMaskToggle, IconButton } from '../components/dashboard/AmountMaskToggle'
+import { PositionDetailSheet } from '../components/dashboard/PositionDetailSheet'
 import { useAmountMask } from '../components/dashboard/useAmountMask'
 import { RebalanceModal } from '../components/dashboard/RebalanceModal'
 import { saveElementAsPng } from '../app/exportImage'
@@ -28,6 +29,8 @@ export function Dashboard() {
   const { showToast } = useToast()
   const { masked, toggle: toggleMask } = useAmountMask()
   const [rebalanceTicker, setRebalanceTicker] = useState<string | null>(null)
+  const [detailTicker, setDetailTicker] = useState<string | null>(null)
+  const closeDetail = useCallback(() => setDetailTicker(null), [])
   const queryClient = useQueryClient()
 
   const handleExport = async () => {
@@ -69,6 +72,12 @@ export function Dashboard() {
   // 화면을 아래로 당겨 새로고침: 대시보드에서는 시세 재조회 버튼과 같은 동작 (캐시 무시).
   usePullRefreshHandler(handleRefresh)
 
+  const positions = query.data?.positions
+  const sectorSuggestions = useMemo(
+    () => [...new Set((positions ?? []).map((p) => p.sector).filter((s): s is string => !!s))].sort(),
+    [positions],
+  )
+
   if (query.isPending) {
     return <DashboardSkeleton />
   }
@@ -91,46 +100,46 @@ export function Dashboard() {
   }
 
   const data = query.data
+  // 상세 시트는 ticker 만 기억하고 최신 데이터에서 찾는다 (분류 저장·새로고침 후에도 최신 값)
+  const detailPosition = detailTicker ? data.positions.find((p) => p.ticker === detailTicker) : undefined
 
   return (
     <div className="space-y-4">
     <KisSetupBanner />
     <BackupReminderBanner />
     <div ref={captureRef} className="space-y-4">
-      <div className="flex justify-end gap-2">
-        <AmountMaskToggle masked={masked} onToggle={toggleMask} />
-        <button
-          type="button"
-          onClick={handleRefresh}
-          disabled={refreshing}
-          className="inline-flex min-h-[44px] items-center gap-1.5 rounded border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-        >
-          <RefreshIcon />
-          {refreshing ? '재조회 중...' : '시세 재조회'}
-        </button>
-        <button
-          type="button"
-          onClick={handleExport}
-          disabled={exporting}
-          className="inline-flex min-h-[44px] items-center gap-1.5 rounded border border-slate-300 bg-white px-3 py-2 text-xs text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-        >
-          <DownloadIcon />
-          {exporting ? '저장 중...' : '이미지 저장'}
-        </button>
-      </div>
-      <SummaryCards data={data} masked={masked} />
-      <AllocationPanel data={data} />
-      <PositionsTable
-        positions={data.positions}
+      <SummaryCards
+        data={data}
         masked={masked}
-        onRebalance={(ticker) => setRebalanceTicker(ticker)}
+        actions={
+          <>
+            <AmountMaskToggle masked={masked} onToggle={toggleMask} />
+            <IconButton label={refreshing ? '시세 재조회 중' : '시세 재조회'} onClick={() => void handleRefresh()} disabled={refreshing} spinning={refreshing}>
+              <path d="M21 12a9 9 0 0 1-15.5 6.2L3 15.7M3 12a9 9 0 0 1 15.5-6.2L21 8.3M21 3v5.3h-5.3M3 21v-5.3h5.3" />
+            </IconButton>
+            <IconButton label={exporting ? '이미지 저장 중' : '이미지 저장'} onClick={() => void handleExport()} disabled={exporting}>
+              <path d="M12 4v11m0 0-4-4m4 4 4-4M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2" />
+            </IconButton>
+          </>
+        }
       />
+      <AllocationPanel data={data} />
+      <PositionsTable positions={data.positions} masked={masked} onSelect={setDetailTicker} />
       <RebalanceModal
         open={rebalanceTicker != null}
         portfolio={data}
         initialTicker={rebalanceTicker}
         onClose={() => setRebalanceTicker(null)}
       />
+      {detailPosition && (
+        <PositionDetailSheet
+          position={detailPosition}
+          sectorSuggestions={sectorSuggestions}
+          masked={masked}
+          onClose={closeDetail}
+          onRebalance={setRebalanceTicker}
+        />
+      )}
     </div>
     </div>
   )
@@ -190,47 +199,15 @@ function BackupReminderBanner() {
   )
 }
 
-function DownloadIcon() {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 20 20"
-      fill="currentColor"
-      className="h-3.5 w-3.5"
-      aria-hidden="true"
-    >
-      <path d="M10.75 2.75a.75.75 0 0 0-1.5 0v8.69L6.03 8.22a.75.75 0 0 0-1.06 1.06l4.5 4.5a.75.75 0 0 0 1.06 0l4.5-4.5a.75.75 0 1 0-1.06-1.06l-3.22 3.22V2.75Z" />
-      <path d="M3.5 13.75a.75.75 0 0 0-1.5 0v2.5A2.75 2.75 0 0 0 4.75 19h10.5A2.75 2.75 0 0 0 18 16.25v-2.5a.75.75 0 0 0-1.5 0v2.5c0 .69-.56 1.25-1.25 1.25H4.75c-.69 0-1.25-.56-1.25-1.25v-2.5Z" />
-    </svg>
-  )
-}
-
-function RefreshIcon() {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 20 20"
-      fill="currentColor"
-      className="h-3.5 w-3.5"
-      aria-hidden="true"
-    >
-      <path
-        fillRule="evenodd"
-        d="M15.312 11.424a5.5 5.5 0 0 1-9.201 2.466l-.312-.311h2.433a.75.75 0 0 0 0-1.5H3.989a.75.75 0 0 0-.75.75v4.242a.75.75 0 0 0 1.5 0v-2.43l.31.31a7 7 0 0 0 11.712-3.138.75.75 0 1 0-1.449-.39Zm1.23-3.723a.75.75 0 0 0 .219-.53V2.929a.75.75 0 0 0-1.5 0V5.36l-.31-.31A7 7 0 0 0 3.239 8.188a.75.75 0 1 0 1.448.389A5.5 5.5 0 0 1 13.89 6.11l.311.31h-2.432a.75.75 0 0 0 0 1.5h4.243a.75.75 0 0 0 .53-.219Z"
-        clipRule="evenodd"
-      />
-    </svg>
-  )
-}
-
 function DashboardSkeleton() {
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
-        {[0, 1, 2, 3, 4].map((i) => (
+      <div className="h-32 animate-pulse rounded-xl border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-800" />
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 md:grid-cols-3">
+        {[0, 1, 2, 3, 4, 5].map((i) => (
           <div
             key={i}
-            className="h-24 animate-pulse rounded-lg border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-800"
+            className="h-16 animate-pulse rounded-lg border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-800"
           />
         ))}
       </div>

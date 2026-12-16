@@ -9,6 +9,8 @@ export async function saveElementAsPng(element: HTMLElement, filename: string): 
     pixelRatio: 2,
     backgroundColor: '#000000',
     cacheBust: true,
+    // 화면 조작용 버튼(data-capture-exclude)은 이미지에서 뺀다
+    filter: (node) => !(node instanceof HTMLElement && node.dataset.captureExclude === 'true'),
   })
   return savePng(dataUrl, filename)
 }

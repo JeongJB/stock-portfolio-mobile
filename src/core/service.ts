@@ -360,6 +360,23 @@ export class PortfolioService {
       if (!quoteByTicker.has(ticker)) totalUnrealizedPnlUsd = totalUnrealizedPnlUsd.plus(amount)
     }
 
+    // 3-1) 당일 변동: 전일 종가 = 현재가 / (1 + 등락률/100)
+    let dailyChange = ZERO
+    let prevValue = ZERO
+    let dailyCount = 0
+    for (const p of sorted) {
+      const q = quoteByTicker.get(p.ticker)
+      if (!q || q.dailyChangePct == null) continue
+      const pct = new D(q.dailyChangePct)
+      const factor = pct.dividedBy(100).plus(1)
+      if (!factor.isPositive()) continue
+      const last = new D(q.price)
+      const prev = last.dividedBy(factor)
+      dailyChange = dailyChange.plus(last.minus(prev).times(p.qty))
+      prevValue = prevValue.plus(prev.times(p.qty))
+      dailyCount++
+    }
+
     // 4) 수익률
     const currentTotalUsd = totalMarketValueUsd.plus(cashUsd)
     const principal = portfolio.principal()
@@ -400,6 +417,9 @@ export class PortfolioService {
       quoteAsOf,
       quoteCount: quoteByTicker.size,
       positionsCount: sorted.length,
+      dailyChangeUsd: dailyCount > 0 ? fixed(dailyChange, MONEY_SCALE) : null,
+      dailyChangeKrw: dailyCount > 0 ? toKrw(money(dailyChange), usdKrwRate) : null,
+      dailyChangeRatio: dailyCount > 0 ? weight(dailyChange, prevValue) : null,
     }
   }
 

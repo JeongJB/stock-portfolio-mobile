@@ -60,6 +60,12 @@ export interface PortfolioView {
   quoteCount: number
   // 보유 종목 수 (시세 실패 포함).
   positionsCount: number
+  // 보유 종목 당일(최근 거래일) 평가액 변동 = Σ 수량 × (현재가 − 전일 종가). 전일 종가는 현재가와 등락률로 역산.
+  // 등락률을 받은 종목이 하나도 없으면 null. 현금은 변동 없음.
+  dailyChangeUsd: string | null
+  dailyChangeKrw: string | null
+  // 비율 (0.0123 = 1.23%) = 변동 / 그 종목들의 전일 평가액
+  dailyChangeRatio: string | null
 }
 
 export interface SnapshotView {
